@@ -183,7 +183,7 @@ class DefaultMutation(BaseMutation):
                     conns_, new_fix_attrs, genome.conn_gene.new_zero_attrs(state)
                 )
 
-            if genome.network_type == "feedforward":
+            if genome.network_type == "feedforward" or genome.network_type == "self_recurrent":
                 u_conns = unflatten_conns(nodes_, conns_)
                 conns_exist = u_conns != I_INF
                 is_cycle = check_cycles(nodes_, conns_exist, from_idx, to_idx)
