@@ -1,14 +1,17 @@
 import jax
 from jax import vmap, numpy as jnp
-from .utils import unflatten_conns
+import numpy as np
 
 from .base import BaseGenome
-from .gene import DefaultNode, DefaultConn
+from .gene import DefaultConn
+from .gene.node.self_recurrent import SelfRecurrentNode
 from .operations import DefaultMutation, DefaultCrossover, DefaultDistance
 from .utils import unflatten_conns, extract_gene_attrs
 
 from tensorneat.common import (
     topological_sort,
+    topological_sort_python,
+    find_useful_nodes,
     I_INF,
     attach_with_inf,
 )
@@ -40,7 +43,7 @@ class SelfRecurrentGenome(BaseGenome):
         num_outputs: int,
         max_nodes=50,
         max_conns=100,
-        node_gene=DefaultNode(),
+        node_gene=SelfRecurrentNode(),
         conn_gene=DefaultConn(),
         mutation=DefaultMutation(),
         crossover=DefaultCrossover(),
@@ -48,16 +51,16 @@ class SelfRecurrentGenome(BaseGenome):
         output_transform=None,
         input_transform=None,
         init_hidden_layers=(),
-        self_weight_init: float = 0.0,
     ):
         """
         Parameters
         ----------
-        self_weight_init : float
-            Initial value for every node's self-loop weight.  Defaults to 0.0
-            (no self-recurrence at the start of evolution).  The weights are
-            stored in ``transformed`` and are therefore subject to the normal
-            genome mutation machinery via the overridden ``transform`` method.
+        node_gene : SelfRecurrentNode (or compatible subclass), optional
+            Defaults to ``SelfRecurrentNode()``.  The node gene must expose a
+            ``self_weight`` column as its last custom attribute so that
+            ``transform()`` can read evolved self-loop weights from the nodes
+            array.  Use the constructor params of ``SelfRecurrentNode`` to tune
+            the init distribution and mutation rates for the self-weight.
         """
         super().__init__(
             num_inputs,
@@ -73,7 +76,6 @@ class SelfRecurrentGenome(BaseGenome):
             input_transform,
             init_hidden_layers,
         )
-        self.self_weight_init = self_weight_init
 
     # ------------------------------------------------------------------
     # Genome interface
@@ -92,15 +94,31 @@ class SelfRecurrentGenome(BaseGenome):
             conns         : raw conn array  (max_conns, conn_gene.length)
             u_conns       : unflattened adjacency  (max_nodes, max_nodes)
             self_weights  : per-node self-loop weight  (max_nodes,)
+                            Non-zero only for hidden nodes (input/output → 0).
         """
         u_conns = unflatten_conns(nodes, conns)
         conn_exist = u_conns != I_INF
         cal_seqs = topological_sort(nodes, conn_exist)
 
-        # Self-loop weights: one scalar per node slot.
-        # Initialise to self_weight_init for valid nodes, NaN for empty slots.
-        valid_mask = ~jnp.isnan(nodes[:, 0])
-        self_weights = jnp.where(valid_mask, self.self_weight_init, jnp.nan)
+        # Read the evolved self_weight and recurrent flag from the node array.
+        # Column layout: [index | bias | response | aggregation | activation | self_weight | recurrent]
+        # self_weight is at index (length - 2), recurrent flag at (length - 1).
+        self_weight_col = self.node_gene.length - 2
+        recurrent_col   = self.node_gene.length - 1
+        self_weights = nodes[:, self_weight_col]
+        recurrent    = nodes[:, recurrent_col]
+
+        # Gate: effective weight = recurrent_flag * self_weight
+        self_weights = recurrent * self_weights
+
+        # Zero out self-weights for input and output nodes — only hidden nodes
+        # should carry recurrent state.
+        node_indices = nodes[:, 0]  # the node key / id stored in column 0
+        is_input = jnp.isin(node_indices, jnp.array(self.input_idx))
+        is_output = jnp.isin(node_indices, jnp.array(self.output_idx))
+        self_weights = jnp.where(is_input | is_output, 0.0, self_weights)
+        # Also zero empty slots (NaN node key → NaN self_weight; treat as 0).
+        self_weights = jnp.where(jnp.isnan(self_weights), 0.0, self_weights)
 
         return cal_seqs, nodes, conns, u_conns, self_weights
 
@@ -196,5 +214,159 @@ class SelfRecurrentGenome(BaseGenome):
     def sympy_func(self, state, network, precision=3):
         raise ValueError("sympy_func is not supported for SelfRecurrentGenome.")
 
-    def visualize(self, network):
-        raise ValueError("visualize is not supported for SelfRecurrentGenome.")
+    def network_dict(self, state, nodes, conns):
+        network = super().network_dict(state, nodes, conns)
+        topo_order, topo_layers = topological_sort_python(
+            set(network["nodes"]), set(network["conns"])
+        )
+        network["topo_order"] = topo_order
+        network["topo_layers"] = topo_layers
+        network["useful_nodes"] = find_useful_nodes(
+            set(network["nodes"]),
+            set(network["conns"]),
+            set(self.output_idx)
+        )
+        return network
+
+    def visualize(self,
+        network,
+        rotate=0,
+        reverse_node_order=False,
+        size=(300, 300, 300),
+        color=("yellow", "white", "blue", "green"),
+        with_labels=False,
+        edgecolors="k",
+        arrowstyle="->",
+        arrowsize=3,
+        edge_color=(0.3, 0.3, 0.3),
+        save_path="network.svg",
+        save_dpi=800,
+        **kwargs,
+    ):
+        import networkx as nx
+        from matplotlib import pyplot as plt
+
+        conns_list = list(network["conns"])
+        input_idx = self.get_input_idx()
+        output_idx = self.get_output_idx()
+
+        topo_order, topo_layers = network["topo_order"], network["topo_layers"]
+        node2layer = {
+            node: layer for layer, nodes in enumerate(topo_layers) for node in nodes
+        }
+
+        # reorder nodes in each layer to make them more compact
+        subset_key = {}
+        for layer, nodes in enumerate(topo_layers):
+            if layer == 0 or len(nodes) == 1:
+                subset_key[layer] = nodes
+                continue
+            nodes_y = []
+            for node in nodes:
+                node_y = 0
+                for y, last_node in enumerate(topo_layers[layer-1]):
+                    if (last_node, node) in conns_list:
+                        node_y += y
+                nodes_y.append(node_y)
+            nodes = [node for _, node in sorted(zip(nodes_y, nodes))]
+            subset_key[layer] = nodes
+
+        if reverse_node_order:
+            for layer, nodes in subset_key.items():
+                subset_key[layer] = nodes[::-1]
+
+        G = nx.DiGraph()
+
+        if not isinstance(size, tuple):
+            size = (size, size, size)
+        if not isinstance(color, tuple):
+            color = (color, color, color, color)
+
+        for node in topo_order:
+            if node in input_idx:
+                G.add_node(node, subset=node2layer[node], size=size[0], color=color[0])
+            elif node in output_idx:
+                G.add_node(node, subset=node2layer[node], size=size[2], color=color[2])
+            else:
+                # Hidden node: green if recurrent flag is set, white otherwise.
+                is_recurrent = network["nodes"][node].get("recurrent", 0) == 1
+                hidden_color = color[3] if is_recurrent else color[1]
+                G.add_node(node, subset=node2layer[node], size=size[1], color=hidden_color)
+
+        for conn in conns_list:
+            G.add_edge(conn[0], conn[1])
+        pos = nx.multipartite_layout(G, subset_key=subset_key)
+
+        # if layout == "spring":
+        #     pos = nx.spring_layout(G, pos = pos, fixed=input_idx + output_idx, weight=None)
+        # elif layout == "spectral":
+        #     pos = nx.spectral_layout(G, weight=None)
+
+        def rotate_layout(pos, angle):
+            angle_rad = np.deg2rad(angle)
+            cos_angle, sin_angle = np.cos(angle_rad), np.sin(angle_rad)
+            rotated_pos = {}
+            for node, (x, y) in pos.items():
+                rotated_pos[node] = (
+                    cos_angle * x - sin_angle * y,
+                    sin_angle * x + cos_angle * y,
+                )
+            return rotated_pos
+
+        rotated_pos = rotate_layout(pos, rotate)
+
+        node_sizes = [n["size"] for n in G.nodes.values()]
+        node_colors = [n["color"] for n in G.nodes.values()]
+
+        # for layer, nodes in enumerate(topo_layers):
+        #     if layer < 2 or len(nodes) == 0:
+        #         continue
+        #     arc_edges_posi, arc_edges_nega = [], []
+        #     for node in nodes:
+        #         for input_node in input_idx:
+        #             if (input_node, node) not in conns_list:
+        #                 continue
+        #             relative_pos = pos[input_node] - pos[node]
+        #             relative_pos = relative_pos[0] * relative_pos[1]
+        #             if relative_pos > 0:
+        #                 arc_edges_posi.append((input_node, node))
+        #             else:
+        #                 arc_edges_nega.append((input_node, node))
+        #     if len(arc_edges_posi) > 0:
+        #         nx.draw_networkx_edges(
+        #             G,
+        #             pos=rotated_pos,
+        #             edgelist=arc_edges_posi,
+        #             arrowstyle=arrowstyle,
+        #             arrowsize=arrowsize,
+        #             edge_color=edge_color,
+        #             connectionstyle="arc3,rad=0.5"
+        #         )
+        #         G.remove_edges_from(arc_edges_posi)
+        #     if len(arc_edges_nega) > 0:
+        #         nx.draw_networkx_edges(
+        #             G,
+        #             pos=rotated_pos,
+        #             edgelist=arc_edges_nega,
+        #             arrowstyle=arrowstyle,
+        #             arrowsize=arrowsize,
+        #             edge_color=edge_color,
+        #             connectionstyle="arc3,rad=-0.5"
+        #         )
+        #         G.remove_edges_from(arc_edges_nega)
+
+        nx.draw(
+            G,
+            pos=rotated_pos,
+            node_size=node_sizes,
+            node_color=node_colors,
+            with_labels=with_labels,
+            edgecolors=edgecolors,
+            arrowstyle=arrowstyle,
+            arrowsize=arrowsize,
+            edge_color=edge_color
+        )
+        plt.savefig(save_path, dpi=save_dpi)
+        plt.close()
+
+
