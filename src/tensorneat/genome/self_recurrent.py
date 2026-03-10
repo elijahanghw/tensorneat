@@ -52,16 +52,7 @@ class SelfRecurrentGenome(BaseGenome):
         input_transform=None,
         init_hidden_layers=(),
     ):
-        """
-        Parameters
-        ----------
-        node_gene : SelfRecurrentNode (or compatible subclass), optional
-            Defaults to ``SelfRecurrentNode()``.  The node gene must expose a
-            ``self_weight`` column as its last custom attribute so that
-            ``transform()`` can read evolved self-loop weights from the nodes
-            array.  Use the constructor params of ``SelfRecurrentNode`` to tune
-            the init distribution and mutation rates for the self-weight.
-        """
+
         super().__init__(
             num_inputs,
             num_outputs,
@@ -77,25 +68,7 @@ class SelfRecurrentGenome(BaseGenome):
             init_hidden_layers,
         )
 
-    # ------------------------------------------------------------------
-    # Genome interface
-    # ------------------------------------------------------------------
-
     def transform(self, state, nodes, conns):
-        """
-        Pre-compute everything that is fixed for a given genome, so that
-        ``forward`` can be JIT-compiled efficiently.
-
-        Returns
-        -------
-        (cal_seqs, nodes, conns, u_conns, self_weights)
-            cal_seqs      : topological order of node slots (I_INF = empty)
-            nodes         : raw node array  (max_nodes, node_gene.length)
-            conns         : raw conn array  (max_conns, conn_gene.length)
-            u_conns       : unflattened adjacency  (max_nodes, max_nodes)
-            self_weights  : per-node self-loop weight  (max_nodes,)
-                            Non-zero only for hidden nodes (input/output → 0).
-        """
         u_conns = unflatten_conns(nodes, conns)
         conn_exist = u_conns != I_INF
         cal_seqs = topological_sort(nodes, conn_exist)
@@ -131,22 +104,6 @@ class SelfRecurrentGenome(BaseGenome):
         return self.make_vals()
 
     def forward(self, state, transformed, inputs, vals):
-        """
-        Single-timestep forward pass.
-
-        Parameters
-        ----------
-        state       : pipeline State
-        transformed : output of ``transform``
-        inputs      : observation vector  (num_inputs,)
-        vals        : recurrent state from the previous call  (max_nodes,)
-                      Use ``make_vals()`` for the very first call of an episode.
-
-        Returns
-        -------
-        outputs   : jnp.ndarray  (num_outputs,)
-        new_vals  : jnp.ndarray  (max_nodes,)  — pass back in on the next call
-        """
         cal_seqs, nodes, conns, u_conns, self_weights = transformed
 
         if self.input_transform is not None:

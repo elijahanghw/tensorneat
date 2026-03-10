@@ -115,10 +115,6 @@ class SelfRecurrentNode(DefaultNode):
         self.recurrent_options = np.array(recurrent_options)
         self.recurrent_replace_rate = recurrent_replace_rate
 
-    # ------------------------------------------------------------------
-    # Gene interface overrides
-    # ------------------------------------------------------------------
-
     def new_identity_attrs(self, state):
         base = super().new_identity_attrs(state)  # [bias, res, agg, act]
         return jnp.append(base, jnp.array([0.0, self.recurrent_default], dtype=jnp.float32))

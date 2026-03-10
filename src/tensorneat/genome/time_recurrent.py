@@ -58,22 +58,6 @@ class TimeRecurrentGenome(BaseGenome):
         return self.make_vals()
 
     def forward(self, state, transformed, inputs, vals):
-        """
-        Run a single forward pass.
-
-        Parameters
-        ----------
-        vals : jnp.ndarray
-            The recurrent state from the previous call (shape: ``(max_nodes,)``).
-            Obtain the initial state with ``genome.make_vals()``, and reset it
-            at any time with ``genome.reset(vals)``.
-
-        Returns
-        -------
-        outputs : jnp.ndarray
-        new_vals : jnp.ndarray
-            Updated recurrent state to pass into the next ``forward`` call.
-        """
         nodes, conns, u_conns = transformed
 
         nodes_attrs = vmap(extract_gene_attrs, in_axes=(None, 0))(self.node_gene, nodes)
@@ -130,26 +114,7 @@ class TimeRecurrentGenome(BaseGenome):
         save_dpi=800,
         **kwargs,
     ):
-        """
-        Visualize the recurrent network.
-
-        Because the graph may contain cycles, a standard topological layout is
-        not possible.  The strategy used here is:
-
-        1. Detect which connections are *feedforward* (no cycle if added) vs
-           *recurrent* (would create a cycle, or are self-loops).
-        2. Lay out the nodes using only the feedforward edges via
-           ``nx.multipartite_layout`` after a layer assignment derived from
-           those edges.
-        3. Draw feedforward edges normally and recurrent edges as curved arcs
-           in a distinct colour so they are visually distinguishable.
-
-        Parameters
-        ----------
-        recurrent_edge_color : colour spec
-            Colour used for recurrent (back/self-loop) edges.  Defaults to red.
-        All other parameters mirror ``DefaultGenome.visualize``.
-        """
+        
         import networkx as nx
         from matplotlib import pyplot as plt
 
@@ -163,11 +128,6 @@ class TimeRecurrentGenome(BaseGenome):
         if not isinstance(color, tuple):
             color = (color, color, color)
 
-        # ------------------------------------------------------------------
-        # 1. Split connections into feedforward vs recurrent.
-        #    Build a DAG greedily: try to add each edge; if it would create a
-        #    cycle (or is a self-loop) it is recurrent.
-        # ------------------------------------------------------------------
         ff_graph = nx.DiGraph()
         ff_graph.add_nodes_from(all_nodes)
         ff_conns = []
@@ -186,11 +146,6 @@ class TimeRecurrentGenome(BaseGenome):
                 ff_graph.add_edge(src, dst)
                 ff_conns.append(conn)
 
-        # ------------------------------------------------------------------
-        # 2. Assign each node to a layer based on the feedforward DAG.
-        #    Input nodes are layer 0; output nodes are the last layer;
-        #    hidden nodes are placed by longest-path distance from inputs.
-        # ------------------------------------------------------------------
         # Compute the longest-path layer for every node.
         layer_of = {}
         for node in nx.topological_sort(ff_graph):
@@ -241,9 +196,6 @@ class TimeRecurrentGenome(BaseGenome):
             for li in subset_key:
                 subset_key[li] = subset_key[li][::-1]
 
-        # ------------------------------------------------------------------
-        # 3. Build the full directed graph and compute positions.
-        # ------------------------------------------------------------------
         G = nx.DiGraph()
         for node in all_nodes:
             if node in input_idx:
@@ -272,9 +224,6 @@ class TimeRecurrentGenome(BaseGenome):
         node_sizes  = [G.nodes[n]["size"]  for n in G.nodes]
         node_colors = [G.nodes[n]["color"] for n in G.nodes]
 
-        # ------------------------------------------------------------------
-        # 4. Draw: feedforward edges straight, recurrent edges curved.
-        # ------------------------------------------------------------------
         ax = plt.gca()
 
         # Draw nodes + labels + feedforward edges.
