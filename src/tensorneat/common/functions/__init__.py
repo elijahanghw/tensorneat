@@ -19,6 +19,7 @@ act_name2jnp = {
     "log": log_,
     "exp": exp_,
     "abs": abs_,
+    "gauss": gauss_,
 }
 
 act_name2sympy = {
@@ -34,6 +35,7 @@ act_name2sympy = {
     "log": SympyLog,
     "exp": SympyExp,
     "abs": SympyAbs,
+    "gauss": SympyGauss,
     "clip": SympyClip,
 }
 
