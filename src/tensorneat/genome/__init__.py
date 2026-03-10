@@ -5,4 +5,5 @@ from .default import DefaultGenome
 from .recurrent import RecurrentGenome
 from .time_recurrent import TimeRecurrentGenome
 from .self_recurrent import SelfRecurrentGenome
+from .ctrn import CTRNGenome
 
