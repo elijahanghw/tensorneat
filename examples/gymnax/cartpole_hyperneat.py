@@ -9,11 +9,7 @@ from tensorneat.common import ACT
 from tensorneat.problem import GymNaxEnv
 
 if __name__ == "__main__":
-
-    # the num of input_coors is 5
-    # 4 is for cartpole inputs, 1 is for bias
-    pipeline = Pipeline(
-        algorithm=HyperNEAT(
+    algorithm=HyperNEAT(
             substrate=FullSubstrate(
                 input_coors=((-1, -1), (-0.5, -1), (0, -1), (0.5, -1), (1, -1)),
                 hidden_coors=((-1, 0), (0, 0), (1, 0)),
@@ -33,7 +29,11 @@ if __name__ == "__main__":
             activation=ACT.tanh,
             activate_time=10,
             output_transform=jnp.argmax,
-        ),
+        )
+    # the num of input_coors is 5
+    # 4 is for cartpole inputs, 1 is for bias
+    pipeline = Pipeline(
+        algorithm=algorithm,
         problem=GymNaxEnv(
             env_name="CartPole-v1",
             repeat_times=5,

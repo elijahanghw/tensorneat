@@ -80,6 +80,12 @@ class SympyAbs(sp.Function):
         return sp.Abs(z)
 
 
+class SympyGauss(sp.Function):
+    @classmethod
+    def eval(cls, z):
+        return sp.exp(-z ** 2)
+
+
 class SympyClip(sp.Function):
     @classmethod
     def eval(cls, val, min_val, max_val):

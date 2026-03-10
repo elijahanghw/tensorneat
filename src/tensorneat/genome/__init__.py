@@ -3,4 +3,6 @@ from .operations import *
 from .base import BaseGenome
 from .default import DefaultGenome
 from .recurrent import RecurrentGenome
+from .time_recurrent import TimeRecurrentGenome
+from .self_recurrent import SelfRecurrentGenome
 

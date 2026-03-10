@@ -12,11 +12,9 @@ from tensorneat.common import ACT, AGG
 if __name__ == "__main__":
     # the network has 2 outputs, the max one will be the action
     # as the action of cartpole is {0, 1}
-
-    pipeline = Pipeline(
-        algorithm=NEAT(
-            pop_size=1000,
-            species_size=20,
+    algorithm=NEAT(
+            pop_size=100,
+            species_size=3,
             survival_threshold=0.1,
             compatibility_threshold=1.0,
             genome=DefaultGenome(
@@ -29,7 +27,10 @@ if __name__ == "__main__":
                 ),
                 output_transform=jnp.argmax,
             ),
-        ),
+        )
+    
+    pipeline = Pipeline(
+        algorithm=algorithm,
         problem=GymNaxEnv(
             env_name="CartPole-v1",
             repeat_times=5,
@@ -44,3 +45,7 @@ if __name__ == "__main__":
 
     # run until terminate
     state, best = pipeline.auto_run(state)
+
+    network = algorithm.genome.network_dict(state, *best)
+    algorithm.genome.visualize(network, save_path="./imgs/cartpole_network.svg")
+

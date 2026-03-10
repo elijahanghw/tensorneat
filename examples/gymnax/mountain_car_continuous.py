@@ -10,8 +10,7 @@ from tensorneat.common import ACT, AGG
 
 
 if __name__ == "__main__":
-    pipeline = Pipeline(
-        algorithm=NEAT(
+    algorithm=NEAT(
             pop_size=1000,
             species_size=20,
             survival_threshold=0.1,
@@ -26,7 +25,10 @@ if __name__ == "__main__":
                 ),
                 output_transform=ACT.tanh,
             ),
-        ),
+        )
+    
+    pipeline = Pipeline(
+        algorithm=algorithm,
         problem=GymNaxEnv(
             env_name="MountainCarContinuous-v0",
             repeat_times=5,
@@ -41,3 +43,6 @@ if __name__ == "__main__":
 
     # run until terminate
     state, best = pipeline.auto_run(state)
+
+    network = algorithm.genome.network_dict(state, *best)
+    algorithm.genome.visualize(network, save_path="./imgs/mountaincar.svg")

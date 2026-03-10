@@ -12,9 +12,7 @@ from tensorneat.common import ACT, AGG
 if __name__ == "__main__":
     # the network has 3 outputs, the max one will be the action
     # as the action of acrobot is {0, 1, 2}
-
-    pipeline = Pipeline(
-        algorithm=NEAT(
+    algorithm=NEAT(
             pop_size=1000,
             species_size=20,
             survival_threshold=0.1,
@@ -29,7 +27,10 @@ if __name__ == "__main__":
                 ),
                 output_transform=jnp.argmax,
             ),
-        ),
+        )
+    
+    pipeline = Pipeline(
+        algorithm=algorithm,
         problem=GymNaxEnv(
             env_name="Acrobot-v1",
         ),
@@ -43,3 +44,6 @@ if __name__ == "__main__":
 
     # run until terminate
     state, best = pipeline.auto_run(state)
+
+    network = algorithm.genome.network_dict(state, *best)
+    algorithm.genome.visualize(network, save_path="./imgs/arcbot_network.svg")
