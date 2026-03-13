@@ -5,7 +5,7 @@ from .utils import unflatten_conns
 
 from .base import BaseGenome
 from .gene import DefaultNode, DefaultConn, CTRNode
-from .operations import DefaultMutation, DefaultCrossover, DefaultDistance
+from .operations import DefaultMutation, DefaultCrossover, DefaultDistance, ModifiedMutation
 from .utils import unflatten_conns, extract_gene_attrs, extract_gene_attrs
 
 from tensorneat.common import attach_with_inf
@@ -23,13 +23,14 @@ class CTRNGenome(BaseGenome):
         max_conns=100,
         node_gene=CTRNode(),
         conn_gene=DefaultConn(),
-        mutation=DefaultMutation(),
+        mutation=ModifiedMutation(),
         crossover=DefaultCrossover(),
         distance=DefaultDistance(),
         output_transform=None,
         input_transform=None,
         init_hidden_layers=(),
-        dt=0.01
+        dt=0.01,
+        output_dynamics=False,
     ):
         super().__init__(
             num_inputs,
@@ -47,6 +48,9 @@ class CTRNGenome(BaseGenome):
         )
 
         self.dt = dt
+        # If True, output nodes follow CTRNN dynamics like hidden nodes.
+        # If False, output nodes are purely feedforward: out = bias + W*y (no ODE integration).
+        self.output_dynamics = output_dynamics
 
     def transform(self, state, nodes, conns):
         u_conns = unflatten_conns(nodes, conns)
@@ -56,10 +60,10 @@ class CTRNGenome(BaseGenome):
 
     def make_vals(self):
         """Create the initial (reset) node potential."""
-        return jnp.full((self.max_nodes,), jnp.nan)
+        return jnp.full((self.max_nodes,), 0.0)
 
     def reset(self, vals):
-        """Return a fresh recurrent state vector (all NaN), ignoring the old one."""
+        """Return a fresh recurrent state vector (all 0), ignoring the old one."""
         return self.make_vals()
 
     def forward(self, state, transformed, inputs, vals):
@@ -84,11 +88,15 @@ class CTRNGenome(BaseGenome):
             state, nodes_attrs, node_ins.T, is_output_nodes
         )
 
-        gradient = (-vals + potential_input)/tau
+        gradient = (-vals + potential_input)/(tau*self.dt) 
         new_vals = vals + self.dt * gradient
 
         # Restore input node values (don't apply CTRNN dynamics to inputs)
         new_vals = new_vals.at[self.input_idx].set(inputs)
+
+        if not self.output_dynamics:
+            # Output nodes bypass the ODE: their value is directly potential_input
+            new_vals = new_vals.at[self.output_idx].set(potential_input[self.output_idx])
 
         if self.output_transform is None:
             return new_vals[self.output_idx], new_vals

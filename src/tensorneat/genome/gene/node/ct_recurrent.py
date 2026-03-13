@@ -7,7 +7,6 @@ from tensorneat.common import (
     ACT,
     AGG,
     mutate_float,
-    mutate_int,
     apply_activation,
     apply_aggregation,
 )
@@ -50,13 +49,13 @@ class CTRNode(DefaultNode):
         activation_default: Optional[Callable] = None,
         activation_options: Union[Callable, Sequence[Callable]] = ACT.sigmoid,
         activation_replace_rate: float = 0.1,
-        self_tau_init_mean: float = 0.01,
-        self_tau_init_std: float = 0.05,
+        self_tau_init_mean: float = 1,
+        self_tau_init_std: float = 0.5,
         self_tau_mutate_power: float = 0.15,
         self_tau_mutate_rate: float = 0.2,
         self_tau_replace_rate: float = 0.015,
-        self_tau_lower_bound: float = 0.005,
-        self_tau_upper_bound: float = 0.1,
+        self_tau_lower_bound: float = 0.9,
+        self_tau_upper_bound: float = 1.1,
     ):
         super().__init__(
             bias_init_mean=bias_init_mean,
@@ -91,10 +90,10 @@ class CTRNode(DefaultNode):
 
     def new_identity_attrs(self, state):
         base = super().new_identity_attrs(state)  # [bias, res, agg, act]
-        return jnp.append(base, jnp.array([0.0, self.recurrent_default], dtype=jnp.float32))
+        return jnp.append(base, jnp.array([0.01], dtype=jnp.float32))
 
     def new_random_attrs(self, state, randkey):
-        k1, k2 = jax.random.split(randkey, 3)
+        k1, k2 = jax.random.split(randkey, 2)
         base = super().new_random_attrs(state, k1)  # [bias, res, agg, act]
 
         tau = (
@@ -107,7 +106,7 @@ class CTRNode(DefaultNode):
         return jnp.append(base, jnp.array([tau]))
 
     def mutate(self, state, randkey, attrs):
-        k1, k2 = jax.random.split(randkey, 3)
+        k1, k2 = jax.random.split(randkey, 2)
         base_attrs = attrs[:4]   # bias, res, agg, act
         tau = attrs[4]
 
